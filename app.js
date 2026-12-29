@@ -698,7 +698,10 @@
     });
   });
   dropzone.addEventListener('drop', (e) => {
-    const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith('audio/'));
+    const audioExt = /\.(mp3|wav|m4a|mp4a|mp4|ogg|aac|flac|webm|caf)$/i;
+    const files = Array.from(e.dataTransfer?.files || []).filter(
+      (f) => f.type.startsWith('audio/') || f.type === 'video/mp4' || audioExt.test(f.name)
+    );
     if (files.length > 0) indexFiles(files);
   });
 
