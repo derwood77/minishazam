@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniShazam — Local Tune Identifier</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M4 12v2M8 8v8M12 4v16M16 7v10M20 11v2" />
+          </svg>
+        </div>
+        <div>
+          <h1>MiniShazam</h1>
+          <p class="subtitle">100% browser-based audio fingerprinting</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="stats-pill" id="statsPill">0 tunes · 0 hashes</div>
+        <button class="btn btn-ghost btn-sm" id="exportBtn" title="Export fingerprint database as JSON">Export DB</button>
+        <button class="btn btn-ghost btn-sm" id="importBtn" title="Import fingerprint database JSON">Import DB</button>
+        <input type="file" id="importFileInput" accept=".json,application/json" hidden />
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- Left Column: Listen & Identify -->
+      <section class="card listen-card">
+        <div class="card-header">
+          <h2>Identify a Tune</h2>
+          <label class="duration-control">
+            <span>Listen:</span>
+            <select id="listenDuration">
+              <option value="4">4s</option>
+              <option value="6" selected>6s</option>
+              <option value="8">8s</option>
+              <option value="10">10s</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="listen-stage">
+          <button class="listen-btn" id="listenBtn" aria-label="Listen from microphone">
+            <span class="pulse-ring"></span>
+            <svg class="mic-icon" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="11" rx="3" />
+              <path d="M5 10a7 7 0 0 0 14 0" />
+              <line x1="12" y1="17" x2="12" y2="21" />
+              <line x1="8" y1="21" x2="16" y2="21" />
+            </svg>
+            <span class="listen-label" id="listenLabel">Tap to Listen</span>
+          </button>
+
+          <p class="status-text" id="statusText">Add tunes to your library (or load demo tunes) to get started.</p>
+
+          <div class="clip-actions">
+            <button class="btn btn-secondary" id="testClipBtn">Test with Audio Clip</button>
+            <input type="file" id="testClipInput" accept="audio/*" hidden />
+          </div>
+        </div>
+
+        <div class="vis-box">
+          <div class="vis-header">
+            <span id="visTitle">Spectrogram &amp; Constellation Peaks</span>
+            <span class="vis-meta" id="visMeta">Ready</span>
+          </div>
+          <canvas id="visCanvas" width="640" height="180"></canvas>
+        </div>
+
+        <div class="result-card empty" id="resultCard">
+          <div class="result-placeholder">Match results will appear here.</div>
+        </div>
+      </section>
+
+      <!-- Right Column: Library -->
+      <section class="card library-card">
+        <div class="card-header">
+          <h2>Tune Library</h2>
+          <div class="library-actions">
+            <button class="btn btn-accent btn-sm" id="loadDemosBtn">Load Demo Tunes</button>
+            <button class="btn btn-ghost btn-sm" id="clearLibBtn" title="Clear all tunes">Clear</button>
+          </div>
+        </div>
+
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="addSongsInput" accept="audio/*" multiple hidden />
+          <div class="dropzone-icon">＋</div>
+          <div class="dropzone-text">
+            <strong>Add reference tunes</strong>
+            <span>Drop MP3, WAV, M4A, or OGG files here, or click to browse</span>
+          </div>
+        </div>
+
+        <div class="song-list" id="songList">
+          <div class="empty-list">
+            No tunes indexed yet.<br />
+            Click <strong>Load Demo Tunes</strong> to try 4 synthesized melodies immediately.
+          </div>
+        </div>
+
+        <p class="footnote">
+          <strong>Tip:</strong> All indexing and matching happen locally on your device using Web Audio FFT peak-pair hashing. Demo tunes include a <em>Test Snippet</em> button that slices a random noisy clip to verify matching without a mic.
+        </p>
+      </section>
+    </main>
+  </div>
+
+  <script src="fingerprint.js"></script>
+  <script src="matcher.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
