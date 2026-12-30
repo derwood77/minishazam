@@ -36,6 +36,13 @@
   const addSongsInput = document.getElementById('addSongsInput');
   const songList = document.getElementById('songList');
 
+  const picoAutoToggle = document.getElementById('picoAutoToggle');
+  const picoUrlInput = document.getElementById('picoUrlInput');
+  const picoTargetTune = document.getElementById('picoTargetTune');
+  const picoOnBtn = document.getElementById('picoOnBtn');
+  const picoOffBtn = document.getElementById('picoOffBtn');
+  const picoStatus = document.getElementById('picoStatus');
+
   function getAudioContext() {
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -121,8 +128,51 @@
     statsPill.textContent = `${songCount} ${songCount === 1 ? 'tune' : 'tunes'} · ${uniqueHashes.toLocaleString()} hashes`;
   }
 
+  function updatePicoTargetOptions() {
+    const prev = picoTargetTune.value;
+    picoTargetTune.innerHTML = `<option value="">Any matched tune</option>`;
+    for (const song of index.songs) {
+      const opt = document.createElement('option');
+      opt.value = song.id;
+      opt.textContent = song.title;
+      picoTargetTune.appendChild(opt);
+    }
+    if (prev && index.songs.some((s) => s.id === prev)) {
+      picoTargetTune.value = prev;
+    }
+  }
+
+  async function setPicoLed(state, reason = 'manual') {
+    const rawUrl = (picoUrlInput.value || '').trim().replace(/\/+$/, '');
+    if (!rawUrl) {
+      picoStatus.textContent = 'Enter Pico W URL';
+      return;
+    }
+
+    if (window.location.protocol === 'https:' && rawUrl.startsWith('http://')) {
+      picoStatus.textContent = 'Blocked: HTTPS page cannot call HTTP Pico W';
+      return;
+    }
+
+    const endpoint = `${rawUrl}/?led=${state === 'on' ? 'on' : 'off'}`;
+    picoStatus.textContent = `Sending ${state.toUpperCase()}…`;
+
+    try {
+      // mode: 'no-cors' allows sending GET requests to the Pico W without editing its headers.
+      await fetch(endpoint, { mode: 'no-cors', cache: 'no-store' });
+      const label = state.toUpperCase();
+      picoStatus.textContent = reason === 'match'
+        ? `Sent LED ${label} (match)`
+        : `Sent LED ${label}`;
+    } catch (err) {
+      console.error('Pico W request failed:', err);
+      picoStatus.textContent = `Unreachable (${rawUrl})`;
+    }
+  }
+
   function renderSongList() {
     updateStats();
+    updatePicoTargetOptions();
     if (index.songs.length === 0) {
       songList.innerHTML = `
         <div class="empty-list">
@@ -234,6 +284,13 @@
         ? `${queryLabel} matched "${best.song.title}" (${best.confidence}% confidence).`
         : `${queryLabel} had no strong match (closest: "${best.song.title}" with ${best.score} aligned hits).`
     );
+
+    if (matched && picoAutoToggle.checked) {
+      const targetId = picoTargetTune.value;
+      if (!targetId || best.song.id === targetId) {
+        setPicoLed('on', 'match');
+      }
+    }
   }
 
   // Visualization
@@ -562,7 +619,8 @@
       return;
     }
 
-    const durationSec = Number(listenDuration.value) || 6;
+    const durationVal = Number(listenDuration.value);
+    const maxDurationSec = Number.isFinite(durationVal) && durationVal > 0 ? durationVal : 0; // 0 = continuous
     const ctx = getAudioContext();
     let stream;
 
@@ -584,26 +642,62 @@
     const bufferSize = 4096;
     const processor = ctx.createScriptProcessor(bufferSize, 1, 1);
     const chunks = [];
+    const maxWindowSamples = Math.floor(ctx.sampleRate * 12); // Rolling 12s window
     let totalSamples = 0;
 
     isRecording = true;
     listenBtn.classList.add('listening');
-    listenLabel.textContent = `Listening… ${durationSec}s`;
+    listenLabel.textContent = maxDurationSec > 0 ? `Listening… ${maxDurationSec}s` : 'Listening…';
     visTitle.textContent = 'Live Microphone Waveform';
-    visMeta.textContent = `${ctx.sampleRate} Hz`;
-    setStatus('Listening… play your tune near the microphone (tap again to stop early).');
+    visMeta.textContent = `${ctx.sampleRate} Hz · live check`;
+    setStatus('Listening continuously… stops automatically on a strong match.');
 
     const startTime = Date.now();
+    let lastCheckSec = 0;
+
+    function mergeRollingChunks() {
+      const merged = new Float32Array(totalSamples);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return merged;
+    }
+
     const timer = setInterval(() => {
       const elapsed = (Date.now() - startTime) / 1000;
-      const left = Math.max(0, Math.ceil(durationSec - elapsed));
-      listenLabel.textContent = `Listening… ${left}s`;
-      if (elapsed >= durationSec) {
-        finishRecording();
+      if (maxDurationSec > 0) {
+        const left = Math.max(0, Math.ceil(maxDurationSec - elapsed));
+        listenLabel.textContent = `Listening… ${left}s`;
+        if (elapsed >= maxDurationSec) {
+          finishRecording();
+          return;
+        }
+      } else {
+        listenLabel.textContent = `Listening… ${Math.floor(elapsed)}s`;
+      }
+
+      // Progressive check every 1.5s once we have at least 2.0s of audio
+      if (totalSamples >= ctx.sampleRate * 2.0 && elapsed - lastCheckSec >= 1.5) {
+        lastCheckSec = elapsed;
+        const merged = mergeRollingChunks();
+        const fp = AudioFingerprint.fingerprintSamples(merged, ctx.sampleRate);
+        const result = index.match(fp.hashes);
+
+        if (result.matched && result.best.confidence >= 60) {
+          finishRecording(merged, true);
+        } else if (result.best && result.best.score > 0) {
+          setStatus(
+            `Listening… closest so far: "${result.best.song.title}" (${result.best.confidence}% · ${result.best.score} hits)`
+          );
+        } else {
+          setStatus(`Listening… checking (${Math.floor(elapsed)}s elapsed, tap to stop).`);
+        }
       }
     }, 200);
 
-    function finishRecording() {
+    function finishRecording(preMerged = null, autoMatched = false) {
       if (!isRecording) return;
       isRecording = false;
       clearInterval(timer);
@@ -621,21 +715,16 @@
         return;
       }
 
-      const merged = new Float32Array(totalSamples);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.length;
-      }
+      const merged = preMerged || mergeRollingChunks();
 
       setStatus('Matching fingerprint against library...');
       const fp = AudioFingerprint.fingerprintSamples(merged, ctx.sampleRate, { includeSpectrogram: true });
       drawSpectrogram(fp.spectrogram, fp.peaks);
       const result = index.match(fp.hashes);
-      renderResult(result, 'Microphone recording');
+      renderResult(result, autoMatched ? 'Live match' : 'Microphone recording');
     }
 
-    stopRecordingFn = finishRecording;
+    stopRecordingFn = () => finishRecording();
 
     processor.onaudioprocess = (event) => {
       if (!isRecording) return;
@@ -644,6 +733,13 @@
       copy.set(data);
       chunks.push(copy);
       totalSamples += copy.length;
+
+      // Trim oldest chunks so memory stays bounded in Continuous mode
+      while (totalSamples > maxWindowSamples && chunks.length > 1) {
+        const dropped = chunks.shift();
+        totalSamples -= dropped.length;
+      }
+
       drawLiveWaveform(copy);
     };
 
@@ -652,6 +748,9 @@
   }
 
   // Event listeners
+  picoOnBtn.addEventListener('click', () => setPicoLed('on', 'manual'));
+  picoOffBtn.addEventListener('click', () => setPicoLed('off', 'manual'));
+
   listenBtn.addEventListener('click', () => {
     if (isRecording && stopRecordingFn) {
       stopRecordingFn();
