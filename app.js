@@ -128,8 +128,35 @@
     statsPill.textContent = `${songCount} ${songCount === 1 ? 'tune' : 'tunes'} · ${uniqueHashes.toLocaleString()} hashes`;
   }
 
+  const PICO_SETTINGS_KEY = 'mini-shazam-pico';
+
+  function savePicoSettings() {
+    try {
+      localStorage.setItem(PICO_SETTINGS_KEY, JSON.stringify({
+        auto: picoAutoToggle.checked,
+        url: picoUrlInput.value,
+        targetId: picoTargetTune.value,
+      }));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function loadPicoSettings() {
+    try {
+      const raw = localStorage.getItem(PICO_SETTINGS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (typeof saved.auto === 'boolean') picoAutoToggle.checked = saved.auto;
+      if (typeof saved.url === 'string' && saved.url.trim()) picoUrlInput.value = saved.url;
+      if (typeof saved.targetId === 'string') picoTargetTune.dataset.savedTarget = saved.targetId;
+    } catch {
+      // Ignore invalid saved settings
+    }
+  }
+
   function updatePicoTargetOptions() {
-    const prev = picoTargetTune.value;
+    const prev = picoTargetTune.value || picoTargetTune.dataset.savedTarget || '';
     picoTargetTune.innerHTML = `<option value="">Any matched tune</option>`;
     for (const song of index.songs) {
       const opt = document.createElement('option');
@@ -139,6 +166,7 @@
     }
     if (prev && index.songs.some((s) => s.id === prev)) {
       picoTargetTune.value = prev;
+      delete picoTargetTune.dataset.savedTarget;
     }
   }
 
@@ -285,11 +313,19 @@
         : `${queryLabel} had no strong match (closest: "${best.song.title}" with ${best.score} aligned hits).`
     );
 
-    if (matched && picoAutoToggle.checked) {
-      const targetId = picoTargetTune.value;
-      if (!targetId || best.song.id === targetId) {
-        setPicoLed('on', 'match');
+    if (matched) {
+      if (!picoAutoToggle.checked) {
+        picoStatus.textContent = 'Auto ON is off (skipped)';
+      } else {
+        const targetId = picoTargetTune.value;
+        if (!targetId || best.song.id === targetId) {
+          setPicoLed('on', 'match');
+        } else {
+          picoStatus.textContent = `Skipped: matched "${best.song.title}"`;
+        }
       }
+    } else if (picoAutoToggle.checked) {
+      picoStatus.textContent = 'No strong match (LED not triggered)';
     }
   }
 
@@ -750,6 +786,9 @@
   // Event listeners
   picoOnBtn.addEventListener('click', () => setPicoLed('on', 'manual'));
   picoOffBtn.addEventListener('click', () => setPicoLed('off', 'manual'));
+  picoAutoToggle.addEventListener('change', savePicoSettings);
+  picoUrlInput.addEventListener('change', savePicoSettings);
+  picoTargetTune.addEventListener('change', savePicoSettings);
 
   listenBtn.addEventListener('click', () => {
     if (isRecording && stopRecordingFn) {
@@ -868,6 +907,7 @@
   // Init
   (async function init() {
     drawEmptyCanvas();
+    loadPicoSettings();
     const saved = await loadDB();
     if (saved) {
       try {
